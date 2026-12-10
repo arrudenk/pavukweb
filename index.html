@@ -96,6 +96,8 @@ body.flat #back{opacity:0;pointer-events:none}
 #tag .s{margin-top:6px;color:#8e8e88;font-size:9.5px;text-transform:uppercase;
   display:flex;justify-content:space-between;gap:16px}
 #tag .s span:last-child{color:var(--hot)}
+#tag .b{margin-top:8px;max-width:230px;color:#b8b8b2;font-size:10.5px;line-height:1.4;
+  text-transform:none;letter-spacing:0}
 
 /* ─── INSIDE: active panel caption ───────────────────────────────────── */
 #cap{position:fixed;z-index:48;left:50%;transform:translateX(-50%);
@@ -136,8 +138,34 @@ body.flat #scrub{opacity:0;pointer-events:none}
   transition:width .25s cubic-bezier(.16,1,.3,1),background .25s,opacity .25s}
 #scrub button:hover{width:28px;opacity:1}
 #scrub button.on{width:36px;background:var(--hot);opacity:1;height:2px}
-#scrub button.other{width:10px;opacity:.3}   /* panels from a different cluster */
 @media(max-width:720px){#scrub{display:none}}
+
+/* ─── D-PAD (inside only) — same hotkeys, clickable or touchable ───────── */
+/* bottom-left — every other HUD piece already owns a corner (caption and
+   hint sit bottom-centre, scrub owns the right edge, tune/sound own
+   bottom-right); this is the one corner nothing else was using */
+#pad{position:fixed;z-index:48;left:var(--pad);bottom:var(--pad);
+  display:flex;align-items:flex-end;gap:16px;
+  opacity:0;pointer-events:none;transition:opacity .35s}
+body.inside #pad{opacity:1;pointer-events:auto}
+body.flat #pad{opacity:0;pointer-events:none}
+#pad button{font-family:var(--mono);font-size:13px;color:var(--dim);letter-spacing:.04em;
+  border:1px solid var(--line);background:rgba(6,6,6,.78);backdrop-filter:blur(8px);
+  display:flex;align-items:center;justify-content:center;border-radius:3px;
+  -webkit-tap-highlight-color:transparent;user-select:none;touch-action:none;
+  transition:color .15s,border-color .15s,background .15s}
+#pad button:hover{color:var(--ink)}
+#pad button:active,#pad button.hit{color:var(--hot);border-color:var(--hot);background:rgba(255,59,31,.14)}
+#pad .dpad{display:grid;grid-template-columns:repeat(3,38px);grid-template-rows:repeat(3,38px);gap:4px}
+#pad .dpad button{grid-row:2;grid-column:2}        /* default: stacked centre, overridden below */
+#pad .dpad button[data-act="up"]{grid-row:1;grid-column:2}
+#pad .dpad button[data-act="left"]{grid-row:2;grid-column:1}
+#pad .dpad button[data-act="right"]{grid-row:2;grid-column:3}
+#pad .dpad button[data-act="down"]{grid-row:3;grid-column:2}
+#pad .act{display:flex;flex-direction:column;gap:8px;margin-bottom:1px}
+#pad .act button{width:56px;height:30px;font-size:9.5px}
+#pad .act button[data-act="exit"]{color:var(--hot);border-color:rgba(255,59,31,.4)}
+
 
 /* ─── LIGHTBOX ───────────────────────────────────────────────────────── */
 #box{position:fixed;inset:0;z-index:70;display:none;background:rgba(6,6,6,.9);
@@ -232,7 +260,13 @@ body.flat #scrub{opacity:0;pointer-events:none}
 
 @media(max-width:640px){
   #tag{display:none}
-  #cap{bottom:calc(var(--pad) + 52px)}
+  /* the caption centres itself at up to 94vw here — nearly full width, so
+     there's no corner left beside it for the pad. Lift the text stack
+     clear and pin the pad bottom-centre instead, like a real controller's
+     button bar rather than a corner widget. */
+  #cap{bottom:calc(var(--pad) + 140px)}
+  #bc{bottom:calc(var(--pad) + 132px)}
+  #pad{left:50%;transform:translateX(-50%);bottom:var(--pad)}
   #hint{display:none}
   #toggle button{padding:7px 8px;font-size:9px}
   #tl .sub{font-size:9px}
@@ -276,7 +310,7 @@ body.flat #scrub{opacity:0;pointer-events:none}
 <div id="tune"></div>
 
 <!-- outer hover label -->
-<div id="tag"><div class="t"></div><div class="s"><span class="k"></span><span class="n"></span></div></div>
+<div id="tag"><div class="t"></div><div class="s"><span class="k"></span><span class="n"></span></div><div class="b"></div></div>
 
 <!-- inside caption -->
 <div id="cap"><div class="ttl"></div>
@@ -285,6 +319,21 @@ body.flat #scrub{opacity:0;pointer-events:none}
 </div>
 
 <nav id="scrub"></nav>
+
+<!-- inside-only D-pad: mirrors the arrow/enter/esc hotkeys, works the same
+     by mouse-click or by touch -->
+<div id="pad">
+  <div class="dpad">
+    <button data-act="up"    aria-label="Up (↑)">▲</button>
+    <button data-act="left"  aria-label="Left (←)">◀</button>
+    <button data-act="right" aria-label="Right (→)">▶</button>
+    <button data-act="down"  aria-label="Down (↓)">▼</button>
+  </div>
+  <div class="act">
+    <button data-act="open" aria-label="Open (Enter)">OPEN</button>
+    <button data-act="exit" aria-label="Exit (Esc)">EXIT</button>
+  </div>
+</div>
 
 <!-- lightbox -->
 <button id="close">[ Close ]</button>
@@ -610,32 +659,46 @@ const SLOT_CLUSTER = PANELS.map((_, i) =>
   CLUSTERS.findIndex(c => i >= c.from && i < c.from + c.count));
 
 const N    = PANELS.length;
-const STEP = (Math.PI * 2) / N;     // yaw nudge for arrow-key panning, not a slot pitch anymore
+const STEP = (Math.PI * 2) / 24;    // generic small yaw nudge for arrow-key panning
 const R    = 6.2;                   // radius the panels sit on
 
-/* Full-sphere placement: every panel gets a (yaw, lat) slot, not a spot on one
-   ring — 79 stills on a single equator was the ZN cluster (61 of them) jammed
-   edge to edge. Rows run equator-out so the horizon line the HUD already
-   marks keeps meaning, row size ~ cos(lat) so the poles don't overcrowd, and
-   the poles themselves stay bare — open sky through the cage. */
-const ROWS      = 7;
-const LAT_SPAN  = THREE.MathUtils.degToRad(58);
-const ROW_GAP   = (LAT_SPAN * 2) / (ROWS - 1);
-const LAT_LIMIT = LAT_SPAN + ROW_GAP * 0.4;     // a little past the last row, not past the pole
+/* Full-sphere placement, per cluster: each project gets its OWN dome, sized
+   to its own photo count — not a shared slice of one shared ring. That used
+   to be one continuous ring of all 79 panels, and it meant a 5-photo cluster
+   and the next one sat on the very same row, adjacent slots apart: scroll
+   past your last photo and you were already inside someone else's project,
+   with no seam. For a site other people's clients click through, that reads
+   as a bug, not a feature — "the photos tied to this sphere" has to actually
+   mean tied to it.
 
-const SKY = (() => {
-  const centerIdx = Math.floor((ROWS - 1) / 2);
-  const centers = Array.from({length:ROWS}, (_,r) => -LAT_SPAN + r * ROW_GAP);
-  const order = [centerIdx];                    // equator first, then alternate outward
-  for (let d = 1; order.length < ROWS; d++){
-    if (centerIdx + d < ROWS) order.push(centerIdx + d);
+   Rows run equator-out so the horizon line the HUD marks keeps meaning, row
+   size ~ cos(lat) so poles don't overcrowd. A small cluster gets one ring
+   (more rows would just be sparse); a big one (Zine, 61 shots) still gets
+   the full dome treatment. */
+const LAT_SPAN = THREE.MathUtils.degToRad(58);     // also used by the glass seam shader below
+
+function buildSky(n){
+  const rows = n <= 6 ? 1 : Math.max(2, Math.min(7, Math.round(Math.sqrt(n / 2))));
+  if (rows === 1){
+    const slots = Array.from({length:n}, (_,k) => ({ yaw: k/n * Math.PI*2, lat:0, rowCount:n }));
+    // one ring still gets a little vertical give — a dead pitch axis reads as broken
+    return { slots, rowGap: THREE.MathUtils.degToRad(20), latLimit: THREE.MathUtils.degToRad(20) };
+  }
+  const latSpan = LAT_SPAN;
+  const rowGap  = (latSpan * 2) / (rows - 1);
+  const latLimit = latSpan + rowGap * 0.4;        // a little past the last row, not past the pole
+  const centerIdx = Math.floor((rows - 1) / 2);
+  const centers = Array.from({length:rows}, (_,r) => -latSpan + r * rowGap);
+  const order = [centerIdx];                      // equator first, then alternate outward
+  for (let d = 1; order.length < rows; d++){
+    if (centerIdx + d < rows) order.push(centerIdx + d);
     if (centerIdx - d >= 0)   order.push(centerIdx - d);
   }
   const weights = order.map(r => Math.cos(centers[r]));
   const wSum = weights.reduce((a,b) => a+b, 0);
-  const counts = weights.map(w => Math.max(1, Math.round(N * w / wSum)));
-  while (counts.reduce((a,b)=>a+b,0) !== N){      // largest-remainder fixup
-    const diff = N - counts.reduce((a,b)=>a+b,0);
+  const counts = weights.map(w => Math.max(1, Math.round(n * w / wSum)));
+  while (counts.reduce((a,b)=>a+b,0) !== n){        // largest-remainder fixup
+    const diff = n - counts.reduce((a,b)=>a+b,0);
     const i = diff > 0 ? counts.indexOf(Math.min(...counts)) : counts.indexOf(Math.max(...counts));
     counts[i] += diff > 0 ? 1 : -1;
   }
@@ -645,9 +708,18 @@ const SKY = (() => {
     for (let k = 0; k < cnt; k++)
       slots.push({ yaw: k / cnt * Math.PI * 2, lat, rowCount: cnt });
   });
-  return slots;
-})();
+  return { slots, rowGap, latLimit };
+}
 
+CLUSTERS.forEach(c => {
+  const sky = buildSky(c.count);
+  c.sky = sky.slots; c.rowGap = sky.rowGap; c.latLimit = sky.latLimit;
+});
+// each panel's slot in its OWN cluster's dome — local index, not global
+const PANEL_SKY = PANELS.map((_, i) => {
+  const c = CLUSTERS[SLOT_CLUSTER[i]];
+  return c.sky[i - c.from];
+});
 /* ════════════════════════════════════════════════════════════════════════
    RENDERER
    ════════════════════════════════════════════════════════════════════════ */
@@ -1082,7 +1154,7 @@ const panels = PANELS.map((p, i) => {
       uTime:{value:0}, uFocus:{value:0}, uSeed:{value:i*0.37}, uEnter,
       uTint:{value:new THREE.Vector3(...c.tint)},
       // placement, written per frame
-      uYaw:{value:SKY[i].yaw}, uLat:{value:SKY[i].lat}, uHalfW:{value:0.2}, uHalfH:{value:0.1},
+      uYaw:{value:PANEL_SKY[i].yaw}, uLat:{value:PANEL_SKY[i].lat}, uHalfW:{value:0.2}, uHalfH:{value:0.1},
       uRad:{value:R}, uRoll:{value:0},
       // glitch, straight from the cluster config
       gSplit:{value:gp.split}, gSplitOff:{value:gp.splitOff},
@@ -1104,12 +1176,12 @@ const panels = PANELS.map((p, i) => {
   // unit direction of this panel's slot — the one fixed fact about it; everything
   // else (screen size, focus) is this compared against where the ring is looking
   const dir0 = new THREE.Vector3(
-    Math.cos(SKY[i].lat) * Math.sin(SKY[i].yaw),
-    Math.sin(SKY[i].lat),
-    -Math.cos(SKY[i].lat) * Math.cos(SKY[i].yaw));
-  mesh.userData = { i, p, a:SKY[i].yaw, lat0:SKY[i].lat, rowCount:SKY[i].rowCount, dir0,
+    Math.cos(PANEL_SKY[i].lat) * Math.sin(PANEL_SKY[i].yaw),
+    Math.sin(PANEL_SKY[i].lat),
+    -Math.cos(PANEL_SKY[i].lat) * Math.cos(PANEL_SKY[i].yaw));
+  mesh.userData = { i, p, a:PANEL_SKY[i].yaw, lat0:PANEL_SKY[i].lat, rowCount:PANEL_SKY[i].rowCount, dir0,
                     wave:Math.sin(i*(Math.PI*2/3)),
-                    stretch:gp.stretch, focus:0, hero:0, dist:1 };
+                    stretch:gp.stretch, focus:0, dist:1 };
   ring.add(mesh);
   return mesh;
 });
@@ -1123,7 +1195,7 @@ const glass = new THREE.Mesh(
     uniforms:{
       uTime:{value:0}, uEnter, uTint:{value:new THREE.Vector3(1,1,1)},
       uAmt:{value:0.5}, uSeam:{value:0.4}, uStreak:{value:0.3}, uSlot:{value:STEP},
-      uRowGap:{value:ROW_GAP},
+      uRowGap:{value:CLUSTERS[0].rowGap},        // per-cluster, refreshed every frame below
       uHeroYaw:{value:0}, uHeroLat:{value:0}, uHeroHalf:{value:0.35}
     },
     transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
@@ -1190,14 +1262,13 @@ const dust = (() => {
    Inside: hero fills ~56% of a desktop frame, ~88% of a phone's width, with
            the periphery collapsing to slivers at the edges.
    ════════════════════════════════════════════════════════════════════════ */
-const HERO_PULL = 2.0;                  // how far the hero steps toward camera
-const HERO_RAD  = R - HERO_PULL;
-
-/* Two falloffs off one angle, because size and brightness want different
-   curves. One shared curve either grew the neighbours into the hero (wide) or
-   buried the whole periphery in black (narrow). */
-const L = { hero:2.2, minScale:0.34, fVis:1.55, fHero:STEP*1.3, latAmp:0.42,
-            homeZ:7.4, intro:6.2, portrait:false };
+/* No panel ever leaves the shell and no panel is privately bigger than its
+   neighbour — every tile is the same fixed angular size, always at radius R.
+   The approach is the EYE dollying toward the shell when you're settled on
+   something (see `dolly` in tick()), not one photo lifting off the shell
+   toward you — that was the actual ask, and it's simpler too: one size to
+   solve, not a fill-driven hero plus a separate periphery floor. */
+const L = { tileH:1.4, fVis:1.55, latAmp:0.42, homeZ:7.4, intro:6.2, portrait:false };
 
 function layout(){
   const portrait = camera.aspect < 1;
@@ -1210,21 +1281,13 @@ function layout(){
   camera.fov = inside() ? (portrait ? 76 : 50) : (portrait ? 58 : 46);
   camera.updateProjectionMatrix();
 
-  /* Solve the hero at the radius it will actually occupy, not at R. Solving at
-     R and then dollying 1.7 closer is what blew it past its target fill.
-     Fill bumped up (0.56→0.66, 0.88→0.92) — it was never broken, just never
-     tuned past "technically fits"; the hero should read as the thing you are
-     looking at, not one tile among equals. */
-  const fill  = portrait ? 0.97 : 0.86;   // near-fullscreen — the hero is the thing you're looking at
-  const halfH = HERO_RAD * Math.tan(THREE.MathUtils.degToRad(portrait ? 76 : 50) * 0.5);
-  const halfW = halfH * camera.aspect;
-  L.hero      = Math.min(2*halfH*fill, 2*halfW*fill / (16/9));   // whichever axis binds
+  // a tile fills a modest, constant slice of the frame — the dolly is what
+  // does the work of making the one you're centred on dominate the screen
+  const fill  = portrait ? 0.34 : 0.26;
+  const halfH = R * Math.tan(THREE.MathUtils.degToRad(portrait ? 76 : 50) * 0.5);
+  L.tileH     = 2 * halfH * fill;
 
-  L.minScale = portrait ? 0.26 : 0.34;        // periphery size
-  /* Reach is in true 2D angular distance now (see tick()), scaled off ROW_GAP
-     rather than STEP — rows are the tighter axis, so they set the pace. */
-  L.fVis     = portrait ? 0.95 : 1.35;        // brightness reach — generous
-  L.fHero    = ROW_GAP * (portrait ? 1.0 : 1.3); // size reach — about one row
+  L.fVis     = portrait ? 0.95 : 1.35;        // brightness/focus reach — generous
   L.latAmp   = portrait ? 0.20 : 0.42;        // flat wave on phones: neighbours
                                               // need the side edges, not corners
 
@@ -1268,35 +1331,36 @@ const pointer = new THREE.Vector2(-2,-2);         // raycast only
 const ray = new THREE.Raycaster();
 
 /* ────────────────────────────────────────────────────────────────────────
-   TRACKBALL — the ring's orientation is one quaternion, not two Euler
-   floats. A drag rotates it around whatever screen-space axis is
-   perpendicular to the drag itself, applied in world space every step —
-   so a rightward drag always spins the shell rightward under your cursor,
-   no matter how far you've already tilted up or down. Two stacked
-   rotation.y/rotation.x floats looked the same near the equator but
-   visibly skewed once you'd pitched away from it; this doesn't.
+   LOOK — two bounded scalars (navYaw, navPitch), rebuilt into the ring's
+   orientation FRESH every frame. That "fresh every frame" part is the
+   whole fix: a free quaternion trackball (premultiplying rotation deltas
+   onto whatever orientation you already had) does not preserve "up" —
+   setFromUnitVectors alone picks an arbitrary roll, and accumulating drag
+   deltas drifts further with every direction change. Two scalars can't
+   drift; there's nothing to accumulate error into.
+
+   navQ is built via the same Euler('YXZ') construction every FPS/orbit
+   camera control uses to stay roll-free (yaw around world Y, outermost;
+   pitch around the yawed frame's X, inner) — but INVERTED, because here
+   the content spins and the camera sits still, which is the mirror image
+   of the usual "camera looks around a static world" case.
    ──────────────────────────────────────────────────────────────────────── */
-const navQ  = new THREE.Quaternion();     // the ring's current orientation
-const navV  = new THREE.Vector3();        // angular velocity: axis * radians/frame
-let navYaw  = 0;                          // navQ's yaw-ish component, for cosmetic trailers
+let navYaw = 0, navPitch = 0;              // where the ring is facing
+let dolly = 0;                               // how far the eye has moved toward the shell
+const DOLLY_MAX = 2.6;                       // well short of R=6.2 — can't dolly through the shell
+let velYaw = 0, velPitch = 0;              // angular velocity, for momentum
+const navQ = new THREE.Quaternion();
 const FORWARD = new THREE.Vector3(0, 0, -1);
-const Y_AXIS  = new THREE.Vector3(0, 1, 0);
-const X_AXIS  = new THREE.Vector3(1, 0, 0);
-const _q = new THREE.Quaternion();        // scratch — reused, not allocated per frame
-const _v = new THREE.Vector3();
+const _v = new THREE.Vector3();            // scratch — reused, not allocated per frame
 const _euler = new THREE.Euler();
 
-/* spin the ring by a drag of (dx,dy) screen pixels, scaled by k */
-function spin(dx, dy, k){
-  const ang = Math.sqrt(dx*dx + dy*dy) * k;
-  if (ang < 1e-6) return;
-  _v.set(dy, dx, 0).normalize();
-  navQ.premultiply(_q.setFromAxisAngle(_v, ang));
-}
+const wrapAngle = a => { a %= Math.PI*2; if (a >  Math.PI) a -= Math.PI*2;
+                                         if (a < -Math.PI) a += Math.PI*2; return a; };
 
-/* orient the ring so panel i's slot faces dead ahead */
+/* point the ring so panel i's slot faces dead ahead */
 function facePanel(i){
-  navQ.setFromUnitVectors(panels[i].userData.dir0, FORWARD);
+  const u = panels[i].userData;
+  navYaw = u.a; navPitch = u.lat0;
 }
 
 layout();
@@ -1309,8 +1373,7 @@ addEventListener('wheel', e => {
   if (mode !== 'inside') return;
   e.preventDefault();
   // trackpads send small continuous deltas, wheels send chunky ones — clamp
-  const d = THREE.MathUtils.clamp(e.deltaY, -120, 120) * 0.00011;
-  navV.add(_v.copy(Y_AXIS).multiplyScalar(d));
+  velYaw += THREE.MathUtils.clamp(e.deltaY, -120, 120) * 0.00011;
 }, { passive:false });
 
 stage.addEventListener('pointerdown', e => {
@@ -1331,9 +1394,11 @@ addEventListener('pointermove', e => {
   nav.flick += Math.abs(dx) + Math.abs(dy);
 
   if (mode === 'inside'){
-    spin(dx, dy, 0.0042);
+    navYaw   += dx * 0.0042;
+    navPitch  = THREE.MathUtils.clamp(navPitch + dy * 0.0042, -CLUSTERS[cluster].latLimit, CLUSTERS[cluster].latLimit);
     const now = performance.now(), dt = Math.max(now - nav.lastT, 8);
-    navV.set(dy, dx, 0).multiplyScalar(0.0042 * (16 / dt));   // carry the throw into inertia
+    velYaw   = (dx * 0.0042) * (16 / dt);        // carry the throw into inertia
+    velPitch = (dy * 0.0042) * (16 / dt);
     nav.lastT = now;
   } else {
     orb.vx += dx * 0.0022;
@@ -1346,9 +1411,36 @@ addEventListener('pointerup', e => {
   nav.dragging = false;
   stage.classList.remove('drag');
   if (nav.flick >= 8) return;                    // a throw, not a tap
-  if (mode === 'outer'  && hovered && CLUSTERS[hovered.userData.i].count > 0) enterSphere(hovered.userData.i);
-  if (mode === 'inside' && hitActive(e)) openBox(active);
+  /* Raycast fresh against the tap itself rather than trusting `hovered` —
+     `hovered` only updates on pointermove, which touch doesn't reliably
+     fire before a tap's pointerdown (no hover state to simulate it from).
+     Mouse already repaints `hovered` every frame, so this changes nothing
+     for mouse; it's what makes tapping a sphere on a phone work at all. */
+  if (mode === 'outer'){
+    pointer.x =  (e.clientX/innerWidth)*2 - 1;
+    pointer.y = -(e.clientY/innerHeight)*2 + 1;
+    ray.setFromCamera(pointer, camera);
+    const hit = ray.intersectObjects(spheres, false)[0];
+    if (hit && CLUSTERS[hit.object.userData.i].count > 0) enterSphere(hit.object.userData.i);
+  }
+  if (mode === 'inside' && hitActive()) openBox(active);
 });
+
+/* one nudge, however it's triggered — arrow key, D-pad click, D-pad touch.
+   Three input surfaces, one piece of logic. A kick of velocity, not a
+   direct teleport of navYaw/navPitch: setting the angle straight left it
+   sitting at ~zero velocity, which is exactly the condition the magnetic
+   snap-to-active fires on — it was pulling each nudge back by about half
+   before the next repeat landed, so held-down movement barely crept. Going
+   through the velocity means it rides the same momentum/decay the drag
+   already uses, so it only ever glides, and repeated taps compound into
+   faster motion while held — the actual feel a D-pad should have. */
+function nudge(dir){
+  if (dir === 'right') velYaw += 0.05;
+  if (dir === 'left')  velYaw -= 0.05;
+  if (dir === 'down')  velPitch += CLUSTERS[cluster].rowGap * 0.09;
+  if (dir === 'up')    velPitch -= CLUSTERS[cluster].rowGap * 0.09;
+}
 
 addEventListener('keydown', e => {
   if (e.key === 'Escape'){
@@ -1358,23 +1450,56 @@ addEventListener('keydown', e => {
     return;
   }
   if (mode !== 'inside') return;
-  navV.set(0,0,0);
-  if (e.key === 'ArrowRight') navQ.premultiply(_q.setFromAxisAngle(Y_AXIS,  STEP));
-  if (e.key === 'ArrowLeft')  navQ.premultiply(_q.setFromAxisAngle(Y_AXIS, -STEP));
-  if (e.key === 'ArrowDown')  navQ.premultiply(_q.setFromAxisAngle(X_AXIS,  ROW_GAP));
-  if (e.key === 'ArrowUp')    navQ.premultiply(_q.setFromAxisAngle(X_AXIS, -ROW_GAP));
+  if (e.key === 'ArrowRight') nudge('right');
+  if (e.key === 'ArrowLeft')  nudge('left');
+  if (e.key === 'ArrowDown')  nudge('down');
+  if (e.key === 'ArrowUp')    nudge('up');
   if (e.key === 'Enter' || e.key === ' ') openBox(active);
 });
 
-function goTo(i){ navV.set(0,0,0); facePanel(i); }
+/* ────────────────────────────────────────────────────────────────────────
+   D-PAD — same hotkeys, as buttons. Holding a direction repeats it at a
+   fixed rate, same shape as OS key-repeat on the arrow keys; open/exit
+   fire once per press. Works identically by mouse or by touch — it's one
+   `pointerdown`, not two separate code paths for "desktop" and "phone".
+   ──────────────────────────────────────────────────────────────────────── */
+(() => {
+  const DIRS = ['up','down','left','right'];
+  let repeatTimer = null;
+  const stopRepeat = () => { clearInterval(repeatTimer); repeatTimer = null; };
 
-/* a tap only opens if it actually landed on the centred panel */
-function hitActive(e){
-  pointer.x =  (e.clientX/innerWidth)*2 - 1;
-  pointer.y = -(e.clientY/innerHeight)*2 + 1;
-  ray.setFromCamera(pointer, camera);
-  const hit = ray.intersectObjects(panels, false)[0];
-  return !!hit && hit.object.userData.i === active;
+  document.querySelectorAll('#pad button').forEach(btn => {
+    const act = btn.dataset.act;
+    btn.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      btn.classList.add('hit');
+      if (DIRS.includes(act)){
+        nudge(act);
+        repeatTimer = setInterval(() => nudge(act), 130);
+      } else if (act === 'open'){
+        openBox(active);
+      } else if (act === 'exit'){
+        exitSphere();
+      }
+    });
+    const release = () => { btn.classList.remove('hit'); stopRepeat(); };
+    btn.addEventListener('pointerup', release);
+    btn.addEventListener('pointerleave', release);
+    btn.addEventListener('pointercancel', release);
+  });
+})();
+
+function goTo(i){ velYaw = 0; velPitch = 0; facePanel(i); }
+
+/* a tap opens whatever's centred enough to be "ready" (the same gate the
+   caption's own prompt uses) — not a pixel-perfect raycast against a panel
+   that's still mid-snap. Right after a drag settles, the hero can take a
+   few frames to finish recentring; requiring an exact hit meant a perfectly
+   reasonable "drag to it, then tap" often just did nothing. Tap-opens-the-
+   centred-thing is also simply the model every swipeable gallery already
+   uses — nothing to aim at, no miss to explain. */
+function hitActive(){
+  return cap.classList.contains('ready');
 }
 
 /* ════════════════════════════════════════════════════════════════════════
@@ -1398,7 +1523,9 @@ function enterSphere(i){
 
   rig.position.copy(target);                  // the room opens where the sphere was
   facePanel(c.from);                          // facing the first slot of its block
-  navV.set(0,0,0);
+  velYaw = 0; velPitch = 0;
+  dolly = 0;
+  buildScrub(i);
   setActive(c.from, true);
   horizon.material.color.setRGB(...c.tint);
   setGlass(i);
@@ -1463,7 +1590,8 @@ document.getElementById('back').addEventListener('click', exitSphere);
    HUD
    ════════════════════════════════════════════════════════════════════════ */
 const tag  = document.getElementById('tag');
-const tagT = tag.querySelector('.t'), tagK = tag.querySelector('.k'), tagN = tag.querySelector('.n');
+const tagT = tag.querySelector('.t'), tagK = tag.querySelector('.k'), tagN = tag.querySelector('.n'),
+      tagB = tag.querySelector('.b');
 
 function setHover(mesh){
   if (hovered === mesh) return;
@@ -1474,6 +1602,7 @@ function setHover(mesh){
     tagT.textContent = c.label;
     tagK.textContent = `Cluster ${c.key}`;
     tagN.textContent = `${String(c.count).padStart(2,'0')} projects →`;
+    tagB.textContent = c.blurb;
     tag.classList.add('show');
   } else tag.classList.remove('show');
 }
@@ -1486,8 +1615,15 @@ const tcEl  = document.getElementById('tc'), hintEl = document.getElementById('h
 const backLabel = document.querySelector('#back span');
 
 const scrub = document.getElementById('scrub');
-scrub.innerHTML = PANELS.map((p,i) => `<button data-i="${i}" aria-label="${p.t}"></button>`).join('');
-const ticks = [...scrub.children];
+let ticks = [];
+// rebuilt per sphere — only this project's own frames, not all 79 across
+// every project, since you can't drift into another project's dots anyway
+function buildScrub(ci){
+  const c = CLUSTERS[ci];
+  scrub.innerHTML = PANELS.slice(c.from, c.from + c.count)
+    .map((p,n) => `<button data-i="${c.from+n}" aria-label="${p.t}"></button>`).join('');
+  ticks = [...scrub.children];
+}
 scrub.addEventListener('click', e => {
   const b = e.target.closest('button'); if (b) goTo(Number(b.dataset.i));
 });
@@ -1507,22 +1643,15 @@ function setActive(i, immediate){
     cap.classList.add('cut');
     setTimeout(apply, 150);
   }
-  posEl.textContent = `${String(i+1).padStart(2,'0')} / ${String(N).padStart(2,'0')}`;
-
-  /* Scrolling can carry you out of the cluster you entered — the HUD follows
-     rather than fencing you in. */
-  const ci = SLOT_CLUSTER[i];
-  if (ci !== cluster && mode !== 'transit'){
-    cluster = ci;
-    horizon.material.color.setRGB(...CLUSTERS[ci].tint);
-    setGlass(ci);
-    setHint();
-  }
-  recK.textContent = CLUSTERS[ci].key;
-  ticks.forEach((t,n) => {
-    t.classList.toggle('on', n === i);
-    t.classList.toggle('other', SLOT_CLUSTER[n] !== ci);
-  });
+  // local position within THIS sphere's own project — each dome is sealed,
+  // so a global "19/79" readout next to a project titled "Frame 01" was two
+  // numbering systems fighting for the same number. Derived from the panel's
+  // own cluster, not the `cluster` global — this runs once at boot too,
+  // before any sphere has been entered.
+  const c = CLUSTERS[SLOT_CLUSTER[i]];
+  posEl.textContent = `${String(i - c.from + 1).padStart(2,'0')} / ${String(c.count).padStart(2,'0')}`;
+  recK.textContent = c.key;
+  ticks.forEach((t,n) => t.classList.toggle('on', n === i));
 }
 
 /* the pane takes the character of whichever room you are in */
@@ -1570,7 +1699,7 @@ function openBox(i){
   boxCr.innerHTML = `${p.k} · ${p.d}<br><b>${p.c}</b><br>${p.r}`;
   box.classList.add('open');
   requestAnimationFrame(() => { box.classList.add('in'); closeBtn.classList.add('show'); });
-  navV.set(0,0,0);
+  velYaw = 0; velPitch = 0;
 }
 function closeBox(){
   if (mode !== 'box') return;
@@ -1801,22 +1930,33 @@ function tick(){
   /* ── INSIDE ────────────────────────────────────────────────────────── */
   if (uEnter.value > 0.001){
     if (!nav.dragging && mode === 'inside'){
-      const speed = navV.length();
-      if (speed > 0.00003){
-        navQ.premultiply(_q.setFromAxisAngle(_v.copy(navV).normalize(), speed));
-        navV.multiplyScalar(0.935);                         // weight
-      } else {
-        navV.set(0,0,0);
+      navYaw   += velYaw;   velYaw   *= 0.935;              // weight
+      navPitch += velPitch; velPitch *= 0.935;
+      navPitch  = THREE.MathUtils.clamp(navPitch, -CLUSTERS[cluster].latLimit, CLUSTERS[cluster].latLimit);
+      if (Math.abs(velYaw) < 0.0016 && Math.abs(velPitch) < 0.0016){
+        velYaw = 0; velPitch = 0;
         // gentle magnetic pull toward whichever panel is already active —
         // a fixed grid snap doesn't exist anymore, rows and columns both vary
-        navQ.slerp(_q.setFromUnitVectors(panels[active].userData.dir0, FORWARD), 0.085);
+        const u = panels[active].userData;
+        navYaw   += wrapAngle(u.a - navYaw) * 0.085;
+        navPitch += (u.lat0 - navPitch) * 0.085;
       }
     }
+    // rebuilt fresh from the two scalars every frame — never accumulated —
+    // which is what keeps this roll-free no matter how long you've been
+    // dragging. Inverted because content spins here, not the camera.
+    navQ.setFromEuler(_euler.set(navPitch, navYaw, 0, 'YXZ')).invert();
     ring.quaternion.copy(navQ);
 
     let best = active, bestD = Infinity;
     for (const m of panels){
       const u = m.userData, uni = m.material.uniforms;
+      // hard containment: another project's photos aren't even candidates
+      // while you're in this sphere, let alone visible — the dome is sealed
+      if (SLOT_CLUSTER[u.i] !== cluster){
+        if (m.visible) m.visible = false;
+        continue;
+      }
       // true geodesic distance: this panel's world direction vs. dead ahead —
       // exact in every direction, not a flattened yaw/lat approximation
       const ang = _v.copy(u.dir0).applyQuaternion(navQ).angleTo(FORWARD);
@@ -1828,35 +1968,54 @@ function tick(){
       if (m.visible !== show) m.visible = show;
       if (!show) continue;
 
-      // vis = how lit it is (wide curve). hero = how big it is (tight curve).
-      const vis = 1 - THREE.MathUtils.smoothstep(ang, 0, L.fVis);
-      const her = 1 - THREE.MathUtils.smoothstep(ang, 0, L.fHero);
-      u.focus += (vis*vis*(3-2*vis) - u.focus) * 0.16;    // damped: resizing has weight
-      u.hero  += (her*her*(3-2*her) - u.hero)  * 0.16;
+      /* Panels are transparent with depth-write off (the curve needs to
+         blend at its edges), so the GPU's own depth test won't settle who's
+         "in front" — and three.js's transparent-object sort distance is
+         wrong here too, since every panel reports the ring's origin as its
+         position (the vertex shader does the real placement, not the mesh
+         transform). Draw order is the only thing actually deciding who's on
+         top, so make it explicit: smaller ang (closer to what you're
+         looking at) always draws later, always wins. */
+      m.renderOrder = -ang;
 
-      /* Angular size, not scale. The hero is compact and pulled toward you;
-         everything else is wider in arc and pinned back against the shell, so
-         it smears along the surface instead of shrinking into a thumbnail.
-         That stretch is what you see when you turn. */
-      const rad  = R - u.hero * HERO_PULL;
-      const half = L.hero / (2 * rad);                    // half-height in radians
-      const hh   = half * THREE.MathUtils.lerp(L.minScale, 1, u.hero);
-      // real row latitude plus a small residual breathing wiggle on top
-      const lat  = u.lat0 + u.wave * L.latAmp * 0.3 * (1 - u.hero);
-      // keep 16:9 across the curvature, then let the periphery stretch sideways
-      const hw   = hh * (16/9) / Math.max(Math.cos(lat), 0.2)
-                      * (1 + (1 - u.hero) * u.stretch);
+      // focus: how lit/clear this tile reads. The only "what are you looking
+      // at" cue now — size no longer carries it, the dolly does (below).
+      const vis = 1 - THREE.MathUtils.smoothstep(ang, 0, L.fVis);
+      u.focus += (vis*vis*(3-2*vis) - u.focus) * 0.16;    // damped: brightening has weight
+
+      // every tile the same fixed size, on the one shell, always at R —
+      // nothing individually floats toward you (see `dolly` below)
+      const rad  = R;
+      let hh     = L.tileH / (2 * rad);                   // half-height in radians
+      const lat  = u.lat0 + u.wave * L.latAmp * 0.3;       // real row latitude + a small breathing wiggle
+      let hw     = hh * (16/9) / Math.max(Math.cos(lat), 0.2) * (1 + u.stretch);
+
+      // static safety net: never wider/taller than half the gap to the next slot
+      hw = Math.min(hw, (Math.PI / u.rowCount) * 0.94);
+      hh = Math.min(hh, (CLUSTERS[cluster].rowGap / 2) * 0.94);
 
       uni.uRad.value   = rad;
       uni.uLat.value   = lat;
       uni.uHalfH.value = hh;
       uni.uHalfW.value = hw;
-      uni.uRoll.value  = Math.sin(u.i * 2.7) * 0.10 * (1 - u.hero);
+      uni.uRoll.value  = Math.sin(u.i * 2.7) * 0.10;
       uni.uTime.value  = t;
       uni.uFocus.value = u.focus;
     }
     if (mode === 'inside' && best !== active) setActive(best);
     cap.classList.toggle('ready', bestD < 0.22 && mode === 'inside');
+
+    /* The approach lives here, not on any one panel: the EYE moves toward
+       the shell when you're settled on something, and eases back out the
+       moment you're turning again — a real dolly. (First pass scaled `ring`
+       instead, around a pivot sitting at the camera's own position — size
+       and distance both scale by the same factor from that exact viewpoint,
+       which is a projective no-op: nothing moves on screen. Moving the
+       camera itself doesn't have that problem.) Bounded well short of R so
+       it can never dolly through the shell. */
+    const dollyReach  = CLUSTERS[cluster].rowGap * 1.3;
+    const targetDolly = THREE.MathUtils.lerp(0, DOLLY_MAX, 1 - THREE.MathUtils.smoothstep(bestD, 0, dollyReach));
+    dolly += (targetDolly - dolly) * 0.07;
     const gu = glass.material.uniforms;
     const gOn = gu.uAmt.value + gu.uSeam.value + gu.uStreak.value > 0.001;
     if (glass.visible !== gOn) glass.visible = gOn;
@@ -1866,22 +2025,22 @@ function tick(){
     gu.uHeroLat.value  = hm.userData.lat0;
     gu.uHeroHalf.value = hm.material.uniforms.uHalfW.value;
     gu.uSlot.value     = (Math.PI * 2) / (hm.userData.rowCount || 8);
-    // cosmetic parallax only — pulled out of the quaternion once per frame,
-    // not per panel, purely to drive the slower-trailing backdrop pieces
-    _euler.setFromQuaternion(navQ, 'YXZ');
-    navYaw = _euler.y;
-    cage.rotation.y    = _euler.y * 0.35;
-    cage.rotation.x    = _euler.x * 0.35;
-    horizon.rotation.y = _euler.y * 0.2;
+    gu.uRowGap.value   = CLUSTERS[cluster].rowGap;
+    // cosmetic parallax — cage/horizon trail at a fraction of the real turn,
+    // same depth-cue as before, just driven straight off the scalars now
+    cage.rotation.y    = navYaw * 0.35;
+    cage.rotation.x    = navPitch * 0.35;
+    horizon.rotation.y = navYaw * 0.2;
   }
 
   /* ── CAMERA — gsap owns it during a transition, the loop owns it otherwise */
   if (!flying){
     if (mode === 'inside'){
+      const camZ = rig.position.z - dolly;         // the actual approach: the eye moves, not the shell
       camera.position.set(rig.position.x + par.x*0.20,
                           rig.position.y + par.y*0.14 + Math.sin(t*0.35)*0.045,
-                          rig.position.z);
-      lookAt.set(rig.position.x + par.x*0.42, rig.position.y + par.y*0.30, rig.position.z - 4);
+                          camZ);
+      lookAt.set(rig.position.x + par.x*0.42, rig.position.y + par.y*0.30, camZ - 4);
     } else if (mode === 'outer'){
       camera.position.set(par.x*0.85, par.y*0.55, L.homeZ + L.intro);
       lookAt.set(0, 0, 0);
@@ -1963,6 +2122,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 window.__p = panels; window.__s = spheres; window.__nav = nav; window.__navQ = navQ; window.__L = L;
+window.__dolly = () => dolly;
 window.__mode = () => mode;                       // console handles for tuning
 </script>
 </body>
