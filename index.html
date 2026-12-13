@@ -875,7 +875,7 @@ const PANEL_VERT = /* glsl */`
 
      Placement lives in the vertex shader, so the CPU writes five floats per
      frame instead of doing position/lookAt/rotateZ matrix work. */
-  uniform float uYaw, uLat, uHalfW, uHalfH, uRad, uRoll;
+  uniform float uYaw, uLat, uHalfW, uHalfH, uRad, uRoll, uPull;
   varying vec2 vUv; varying vec3 vView; varying vec3 vNrm;
 
   void main(){
@@ -887,6 +887,7 @@ const PANEL_VERT = /* glsl */`
     float yaw = uYaw + q.x * 2.0 * uHalfW;
     float lat = uLat + q.y * 2.0 * uHalfH;
     vec3 p = vec3( uRad*cos(lat)*sin(yaw), uRad*sin(lat), -uRad*cos(lat)*cos(yaw) );
+    p *= 1.0 - uPull;                                // the hero steps off the shell toward you
 
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
     vNrm  = normalize((normalMatrix * -normalize(p)));
@@ -899,7 +900,7 @@ const PANEL_FRAG = /* glsl */`
   precision highp float;
   uniform sampler2D uMap;
   uniform vec2  uTexel;
-  uniform float uTime, uFocus, uSeed, uEnter;
+  uniform float uTime, uFocus, uSeed, uEnter, uHero;
   uniform vec3  uTint;
   /* ── glitch config, one set per sphere (see CLUSTERS[].panel) ── */
   uniform float gSplit, gSplitOff, gBand, gBandRate;
@@ -923,43 +924,60 @@ const PANEL_FRAG = /* glsl */`
       float fire = step(0.72, hash(seg + uSeed*13.0));
       float cy   = hash(seg*1.7 + uSeed);
       float env  = exp(-pow((uv.y - cy) * 13.0, 2.0));
-      uv.x += fire * env * (hash(seg*3.1 + uSeed) - 0.5) * gBand;
+      uv.x += fire * env * (hash(seg*3.1 + uSeed) - 0.5) * gBand * (1.0 - uHero);
     }
 
     /* Chroma split widens off-centre, so the periphery reads as badly tracked
        tape while whatever you are actually looking at stays registered. */
-    float sp = gSplit + (1.0 - uFocus) * gSplitOff;
+    float sp = (gSplit + (1.0 - uFocus) * gSplitOff) * (1.0 - uHero);   // the hero is registered clean
+    /* Defocus by mip bias: everything but the hero sits a step soft, for free —
+       no extra taps, the GPU already has the blurred copies. */
+    float bias = (1.0 - uHero) * 1.7;
     vec3 col = sp > 0.0
-      ? vec3(texture2D(uMap, uv + vec2( sp,0.0)).r,
-             texture2D(uMap, uv).g,
-             texture2D(uMap, uv + vec2(-sp,0.0)).b)
-      : texture2D(uMap, uv).rgb;
+      ? vec3(texture2D(uMap, uv + vec2( sp,0.0), bias).r,
+             texture2D(uMap, uv, bias).g,
+             texture2D(uMap, uv + vec2(-sp,0.0), bias).b)
+      : texture2D(uMap, uv, bias).rgb;
 
     /* Clarity and bloom share four taps. Clarity scales with focus so the
        periphery never crackles, and it is the reason a forest or a snowfield
        gets *more* readable under the treatment rather than less. */
-    vec3 blur = 0.25 * (texture2D(uMap, uv + vec2(uTexel.x*2.0,0.0)).rgb
-                      + texture2D(uMap, uv - vec2(uTexel.x*2.0,0.0)).rgb
-                      + texture2D(uMap, uv + vec2(0.0,uTexel.y*2.0)).rgb
-                      + texture2D(uMap, uv - vec2(0.0,uTexel.y*2.0)).rgb);
-    col += (col - blur) * gClarity * uFocus;
+    vec3 blur = 0.25 * (texture2D(uMap, uv + vec2(uTexel.x*2.0,0.0), bias).rgb
+                      + texture2D(uMap, uv - vec2(uTexel.x*2.0,0.0), bias).rgb
+                      + texture2D(uMap, uv + vec2(0.0,uTexel.y*2.0), bias).rgb
+                      + texture2D(uMap, uv - vec2(0.0,uTexel.y*2.0), bias).rgb);
+    col = mix(col, blur, (1.0 - uHero) * 0.55);
+    col += (col - blur) * gClarity * uFocus * uHero;
     col += uTint * smoothstep(0.62, 1.0, lum(blur)) * gBloom * uFocus;
 
     float g = lum(col);
-    col = mix(vec3(g), col, 0.22 + uFocus * 0.78);
-    col *= 0.52 + uFocus * 0.95;
+    col = mix(vec3(g), col, (0.22 + uFocus * 0.78) * mix(0.6, 1.0, uHero));
+    col *= (0.52 + uFocus * 0.95) * mix(0.58, 1.0, uHero);   // the rest of the room steps back
     col = col / (1.0 + col * 0.38);                   // soft shoulder, no clipping
     col = pow(col, vec3(mix(1.16, 0.84, uFocus)));
 
     // the room you are standing in keeps its cluster's colour
     col = mix(col, col * uTint, gTintMix * (1.0 - uFocus*0.5));
 
-    if(gScan > 0.0)
-      col *= (1.0 - gScan) + gScan*sin(uv.y * mix(300.0, 760.0, uFocus) + uTime*3.0);
+    float scan = gScan * (1.0 - uHero * 0.85);
+    if(scan > 0.0)
+      col *= (1.0 - scan) + scan*sin(uv.y * mix(300.0, 760.0, uFocus) + uTime*3.0);
     if(gGrain > 0.0)
-      col += (hash2(gl_FragCoord.xy + uTime) - 0.5) * gGrain * (1.3 - uFocus*0.6);
+      col += (hash2(gl_FragCoord.xy + uTime) - 0.5) * gGrain * (1.3 - uFocus*0.6) * (1.0 - uHero*0.75);
 
-    vec2 e = smoothstep(0.0, 0.055, vUv) * smoothstep(0.0, 0.055, 1.0 - vUv);
+    /* Film grain on the hero: fine, 24fps, sitting in the midtones, and it
+       swells now and then instead of hissing constantly. */
+    float gph = uTime / 3.8 + uSeed;
+    float swell = step(0.45, hash(floor(gph))) * sin(fract(gph) * 3.14159);
+    float fg = hash2(floor(gl_FragCoord.xy / 1.5) + floor(uTime * 24.0) * vec2(17.0, 31.0)) - 0.5;
+    float ml = lum(col);
+    col += fg * uHero * (0.016 + 0.05 * swell * swell) * (0.35 + 2.6 * ml * (1.0 - ml));
+
+    /* Soft transparency feather on every edge, sized in screen terms (y is
+       wider in uv because the frame is 16:9) so it reads even all round. */
+    float fx = mix(0.13, 0.085, uHero), fy = fx * 1.6;
+    vec2 e = smoothstep(0.0, 1.0, clamp(vUv / vec2(fx, fy), 0.0, 1.0))
+           * smoothstep(0.0, 1.0, clamp((1.0 - vUv) / vec2(fx, fy), 0.0, 1.0));
     float edge = e.x * e.y;
 
     /* Glass: the frame is behind a curved pane, so it picks up a grazing
@@ -967,11 +985,7 @@ const PANEL_FRAG = /* glsl */`
     float fres = pow(1.0 - max(dot(normalize(vNrm), normalize(vView)), 0.0), 3.0);
     col += mix(uTint, vec3(1.0), 0.45) * fres * (0.10 + uFocus*0.16);
 
-    // thin bright border on the hero only
-    float fl = 1.0 - smoothstep(0.0, 0.006, min(min(vUv.x,1.0-vUv.x), min(vUv.y,1.0-vUv.y)));
-    col += fl * uFocus * 0.55;
-
-    gl_FragColor = vec4(col * uEnter, edge * (0.46 + uFocus * 0.54) * uEnter);
+    gl_FragColor = vec4(col * uEnter, edge * (0.46 + uFocus * 0.54) * mix(0.82, 1.0, uHero) * uEnter);
   }
 `;
 
@@ -1151,7 +1165,7 @@ const panels = PANELS.map((p, i) => {
     vertexShader: PANEL_VERT, fragmentShader: PANEL_FRAG,
     uniforms:{
       uMap:{value:tex}, uTexel:{value:PAN_TEX},
-      uTime:{value:0}, uFocus:{value:0}, uSeed:{value:i*0.37}, uEnter,
+      uTime:{value:0}, uFocus:{value:0}, uHero:{value:0}, uPull:{value:0}, uSeed:{value:i*0.37}, uEnter,
       uTint:{value:new THREE.Vector3(...c.tint)},
       // placement, written per frame
       uYaw:{value:PANEL_SKY[i].yaw}, uLat:{value:PANEL_SKY[i].lat}, uHalfW:{value:0.2}, uHalfH:{value:0.1},
@@ -1181,7 +1195,7 @@ const panels = PANELS.map((p, i) => {
     -Math.cos(PANEL_SKY[i].lat) * Math.cos(PANEL_SKY[i].yaw));
   mesh.userData = { i, p, a:PANEL_SKY[i].yaw, lat0:PANEL_SKY[i].lat, rowCount:PANEL_SKY[i].rowCount, dir0,
                     wave:Math.sin(i*(Math.PI*2/3)),
-                    stretch:gp.stretch, focus:0, dist:1 };
+                    stretch:gp.stretch, focus:0, hero:0, dist:1 };
   ring.add(mesh);
   return mesh;
 });
@@ -1349,6 +1363,8 @@ let navYaw = 0, navPitch = 0;              // where the ring is facing
 let dolly = 0;                               // how far the eye has moved toward the shell
 const DOLLY_MAX = 2.6;                       // well short of R=6.2 — can't dolly through the shell
 let velYaw = 0, velPitch = 0;              // angular velocity, for momentum
+let lastInput = 0;                           // last wheel/drag/nudge — the magnet waits for hands off
+let spd = 0, settle = 1, prevYaw = 0, prevPitch = 0;   // how still the view is, 0 moving … 1 parked
 const navQ = new THREE.Quaternion();
 const FORWARD = new THREE.Vector3(0, 0, -1);
 const _v = new THREE.Vector3();            // scratch — reused, not allocated per frame
@@ -1360,7 +1376,8 @@ const wrapAngle = a => { a %= Math.PI*2; if (a >  Math.PI) a -= Math.PI*2;
 /* point the ring so panel i's slot faces dead ahead */
 function facePanel(i){
   const u = panels[i].userData;
-  navYaw = u.a; navPitch = u.lat0;
+  // minus: navQ is the INVERSE of Euler(pitch, yaw), so slot yaw a sits dead ahead at navYaw = -a
+  navYaw = -u.a; navPitch = u.lat0;
 }
 
 layout();
@@ -1374,6 +1391,7 @@ addEventListener('wheel', e => {
   e.preventDefault();
   // trackpads send small continuous deltas, wheels send chunky ones — clamp
   velYaw += THREE.MathUtils.clamp(e.deltaY, -120, 120) * 0.00011;
+  lastInput = performance.now();
 }, { passive:false });
 
 stage.addEventListener('pointerdown', e => {
@@ -1394,6 +1412,7 @@ addEventListener('pointermove', e => {
   nav.flick += Math.abs(dx) + Math.abs(dy);
 
   if (mode === 'inside'){
+    lastInput = performance.now();
     navYaw   += dx * 0.0042;
     navPitch  = THREE.MathUtils.clamp(navPitch + dy * 0.0042, -CLUSTERS[cluster].latLimit, CLUSTERS[cluster].latLimit);
     const now = performance.now(), dt = Math.max(now - nav.lastT, 8);
@@ -1436,6 +1455,7 @@ addEventListener('pointerup', e => {
    already uses, so it only ever glides, and repeated taps compound into
    faster motion while held — the actual feel a D-pad should have. */
 function nudge(dir){
+  lastInput = performance.now();
   if (dir === 'right') velYaw += 0.05;
   if (dir === 'left')  velYaw -= 0.05;
   if (dir === 'down')  velPitch += CLUSTERS[cluster].rowGap * 0.09;
@@ -1933,12 +1953,15 @@ function tick(){
       navYaw   += velYaw;   velYaw   *= 0.935;              // weight
       navPitch += velPitch; velPitch *= 0.935;
       navPitch  = THREE.MathUtils.clamp(navPitch, -CLUSTERS[cluster].latLimit, CLUSTERS[cluster].latLimit);
-      if (Math.abs(velYaw) < 0.0016 && Math.abs(velPitch) < 0.0016){
+      /* Trackpads send a stream of tiny wheel deltas that each sit under this
+         threshold — the magnet used to grab between every one of them and
+         yank back, which was the shake. It now waits for hands off. */
+      if (Math.abs(velYaw) < 0.0016 && Math.abs(velPitch) < 0.0016 && performance.now() - lastInput > 260){
         velYaw = 0; velPitch = 0;
         // gentle magnetic pull toward whichever panel is already active —
         // a fixed grid snap doesn't exist anymore, rows and columns both vary
         const u = panels[active].userData;
-        navYaw   += wrapAngle(u.a - navYaw) * 0.085;
+        navYaw   += wrapAngle(-u.a - navYaw) * 0.085;   // -a, see facePanel: +a pulled toward the mirrored slot and ping-ponged
         navPitch += (u.lat0 - navPitch) * 0.085;
       }
     }
@@ -1947,6 +1970,11 @@ function tick(){
     // dragging. Inverted because content spins here, not the camera.
     navQ.setFromEuler(_euler.set(navPitch, navYaw, 0, 'YXZ')).invert();
     ring.quaternion.copy(navQ);
+
+    // stillness from the actual motion of the view — covers drag, wheel, momentum, magnet alike
+    spd += (Math.abs(wrapAngle(navYaw - prevYaw)) + Math.abs(navPitch - prevPitch) - spd) * 0.25;
+    prevYaw = navYaw; prevPitch = navPitch;
+    settle += ((1 - THREE.MathUtils.smoothstep(spd, 0.0012, 0.010)) - settle) * 0.08;
 
     let best = active, bestD = Infinity;
     for (const m of panels){
@@ -1976,7 +2004,7 @@ function tick(){
          transform). Draw order is the only thing actually deciding who's on
          top, so make it explicit: smaller ang (closer to what you're
          looking at) always draws later, always wins. */
-      m.renderOrder = -ang;
+      m.renderOrder = -ang + u.hero * 10;   // the hero always draws last, so it never sinks under a neighbour
 
       // focus: how lit/clear this tile reads. The only "what are you looking
       // at" cue now — size no longer carries it, the dolly does (below).
@@ -1987,14 +2015,24 @@ function tick(){
       // nothing individually floats toward you (see `dolly` below)
       const rad  = R;
       let hh     = L.tileH / (2 * rad);                   // half-height in radians
-      const lat  = u.lat0 + u.wave * L.latAmp * 0.3;       // real row latitude + a small breathing wiggle
+      // real row latitude + a small breathing wiggle — the hero drops its wiggle so it lands dead centre,
+      // where the magnet aims (lat0); otherwise the dolly magnified up to a 7° miss
+      const lat  = u.lat0 + u.wave * L.latAmp * 0.3 * (1 - u.hero);
       let hw     = hh * (16/9) / Math.max(Math.cos(lat), 0.2) * (1 + u.stretch);
 
       // static safety net: never wider/taller than half the gap to the next slot
       hw = Math.min(hw, (Math.PI / u.rowCount) * 0.94);
       hh = Math.min(hh, (CLUSTERS[cluster].rowGap / 2) * 0.94);
 
+      /* Hero = the active frame once you've stopped on it. Driven by stillness,
+         not by angle: an angle curve would pop every frame forward as it slid
+         past centre mid-scroll. */
+      u.hero += ((u.i === active ? settle : 0) - u.hero) * 0.10;
+      hw *= 1 + u.hero * 0.05; hh *= 1 + u.hero * 0.05;
+
       uni.uRad.value   = rad;
+      uni.uHero.value  = u.hero;
+      uni.uPull.value  = u.hero * 0.07;
       uni.uLat.value   = lat;
       uni.uHalfH.value = hh;
       uni.uHalfW.value = hw;
@@ -2014,8 +2052,10 @@ function tick(){
        camera itself doesn't have that problem.) Bounded well short of R so
        it can never dolly through the shell. */
     const dollyReach  = CLUSTERS[cluster].rowGap * 1.3;
-    const targetDolly = THREE.MathUtils.lerp(0, DOLLY_MAX, 1 - THREE.MathUtils.smoothstep(bestD, 0, dollyReach));
-    dolly += (targetDolly - dolly) * 0.07;
+    /* gated by stillness: it used to track bestD alone, so the eye surged in
+       and out by up to 2.6 units every time a frame slid past centre. */
+    const targetDolly = THREE.MathUtils.lerp(0, DOLLY_MAX, 1 - THREE.MathUtils.smoothstep(bestD, 0, dollyReach)) * settle;
+    dolly += (targetDolly - dolly) * 0.05;
     const gu = glass.material.uniforms;
     const gOn = gu.uAmt.value + gu.uSeam.value + gu.uStreak.value > 0.001;
     if (glass.visible !== gOn) glass.visible = gOn;
