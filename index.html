@@ -1363,7 +1363,10 @@ let navYaw = 0, navPitch = 0;              // where the ring is facing
 let dolly = 0;                               // how far the eye has moved toward the shell
 const DOLLY_MAX = 2.6;                       // well short of R=6.2 — can't dolly through the shell
 let velYaw = 0, velPitch = 0;              // angular velocity, for momentum
-let lastInput = 0;                           // last wheel/drag/nudge — the magnet waits for hands off
+let lastInput = 0;
+let wheelLeft = 0;                           // wheel travel still to be eased in, radians
+const WHEEL_K = 0.0075;                      // slots per wheel pixel: one 100px mouse notch ≈ ¾ slot
+let lastFrame = performance.now();                           // last wheel/drag/nudge — the magnet waits for hands off
 let spd = 0, settle = 1, prevYaw = 0, prevPitch = 0;   // how still the view is, 0 moving … 1 parked
 const navQ = new THREE.Quaternion();
 const FORWARD = new THREE.Vector3(0, 0, -1);
@@ -1390,7 +1393,16 @@ addEventListener('wheel', e => {
   if (mode !== 'inside') return;
   e.preventDefault();
   // trackpads send small continuous deltas, wheels send chunky ones — clamp
-  velYaw += THREE.MathUtils.clamp(e.deltaY, -120, 120) * 0.00011;
+  /* Wheel sets a target, the view eases onto it — not a velocity kick per
+     event. A mouse notch is one chunky delta, and kicking momentum with it
+     made every notch a visible hop. Horizontal trackpad swipes count too. */
+  let d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+  if (e.deltaMode === 1) d *= 33;                 // line-mode wheels (Firefox) → pixels
+  // step scales with this row's slot spacing: a notch lands ~¾ of the way to the next
+  // frame, so the magnet carries it on instead of hauling it back to where it started
+  const slot = (Math.PI * 2) / (panels[active].userData.rowCount || 8);
+  wheelLeft += THREE.MathUtils.clamp(d, -240, 240) * WHEEL_K * slot;
+  velYaw = 0;
   lastInput = performance.now();
 }, { passive:false });
 
@@ -1413,6 +1425,7 @@ addEventListener('pointermove', e => {
 
   if (mode === 'inside'){
     lastInput = performance.now();
+    wheelLeft = 0;                               // a grab cancels any wheel glide still in flight
     navYaw   += dx * 0.0042;
     navPitch  = THREE.MathUtils.clamp(navPitch + dy * 0.0042, -CLUSTERS[cluster].latLimit, CLUSTERS[cluster].latLimit);
     const now = performance.now(), dt = Math.max(now - nav.lastT, 8);
@@ -1509,7 +1522,7 @@ addEventListener('keydown', e => {
   });
 })();
 
-function goTo(i){ velYaw = 0; velPitch = 0; facePanel(i); }
+function goTo(i){ velYaw = 0; velPitch = 0; wheelLeft = 0; facePanel(i); }
 
 /* a tap opens whatever's centred enough to be "ready" (the same gate the
    caption's own prompt uses) — not a pixel-perfect raycast against a panel
@@ -1543,7 +1556,7 @@ function enterSphere(i){
 
   rig.position.copy(target);                  // the room opens where the sphere was
   facePanel(c.from);                          // facing the first slot of its block
-  velYaw = 0; velPitch = 0;
+  velYaw = 0; velPitch = 0; wheelLeft = 0;
   dolly = 0;
   buildScrub(i);
   setActive(c.from, true);
@@ -1719,7 +1732,7 @@ function openBox(i){
   boxCr.innerHTML = `${p.k} · ${p.d}<br><b>${p.c}</b><br>${p.r}`;
   box.classList.add('open');
   requestAnimationFrame(() => { box.classList.add('in'); closeBtn.classList.add('show'); });
-  velYaw = 0; velPitch = 0;
+  velYaw = 0; velPitch = 0; wheelLeft = 0;
 }
 function closeBox(){
   if (mode !== 'box') return;
@@ -1913,6 +1926,8 @@ function tick(){
   raf = requestAnimationFrame(tick);
   const t  = clock.getElapsedTime();
   const dt = Math.min(clock.getDelta(), 0.05);
+  // real frame time — `dt` above reads ~0 because getElapsedTime() already consumed the delta
+  const nowF = performance.now(), fdt = Math.min((nowF - lastFrame) / 1000, 0.05); lastFrame = nowF;
   const flying = mode === 'transit';
 
   /* Only one stage is ever in play (both, briefly, mid-transit). */
@@ -1950,19 +1965,24 @@ function tick(){
   /* ── INSIDE ────────────────────────────────────────────────────────── */
   if (uEnter.value > 0.001){
     if (!nav.dragging && mode === 'inside'){
-      navYaw   += velYaw;   velYaw   *= 0.935;              // weight
-      navPitch += velPitch; velPitch *= 0.935;
+      // per-frame constants scaled to real time, so 120Hz screens don't glide twice as fast
+      const f60 = fdt * 60, keep = Math.pow(0.935, f60);
+      navYaw   += velYaw * f60;   velYaw   *= keep;         // weight
+      navPitch += velPitch * f60; velPitch *= keep;
+      const wstep = wheelLeft * (1 - Math.exp(-13 * fdt)); // ease onto the wheel target
+      navYaw += wstep; wheelLeft -= wstep;
       navPitch  = THREE.MathUtils.clamp(navPitch, -CLUSTERS[cluster].latLimit, CLUSTERS[cluster].latLimit);
       /* Trackpads send a stream of tiny wheel deltas that each sit under this
          threshold — the magnet used to grab between every one of them and
          yank back, which was the shake. It now waits for hands off. */
-      if (Math.abs(velYaw) < 0.0016 && Math.abs(velPitch) < 0.0016 && performance.now() - lastInput > 260){
-        velYaw = 0; velPitch = 0;
+      if (Math.abs(velYaw) < 0.0016 && Math.abs(velPitch) < 0.0016 && Math.abs(wheelLeft) < 0.003 && performance.now() - lastInput > 320){
+        velYaw = 0; velPitch = 0; wheelLeft = 0;
         // gentle magnetic pull toward whichever panel is already active —
         // a fixed grid snap doesn't exist anymore, rows and columns both vary
         const u = panels[active].userData;
-        navYaw   += wrapAngle(-u.a - navYaw) * 0.085;   // -a, see facePanel: +a pulled toward the mirrored slot and ping-ponged
-        navPitch += (u.lat0 - navPitch) * 0.085;
+        const pull = 1 - Math.pow(1 - 0.085, f60);
+        navYaw   += wrapAngle(-u.a - navYaw) * pull;   // -a, see facePanel: +a pulled toward the mirrored slot and ping-ponged
+        navPitch += (u.lat0 - navPitch) * pull;
       }
     }
     // rebuilt fresh from the two scalars every frame — never accumulated —
