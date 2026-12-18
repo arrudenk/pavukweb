@@ -39,6 +39,10 @@ body.transit #stage{cursor:wait}
   background:repeating-linear-gradient(to bottom,rgba(0,0,0,0) 0 2px,rgba(0,0,0,.4) 2px 3px)}
 #vig{z-index:39;transition:background .9s ease-out;
   background:radial-gradient(ellipse at 50% 50%,transparent 40%,rgba(0,0,0,.70) 100%)}
+/* inside a sphere the work is the point: no scanlines over the frames, grain barely there */
+#scan,#grain{transition:opacity .9s ease-out}
+body.inside #scan{opacity:0}
+body.inside #grain{opacity:.02}
 body.inside #vig{background:radial-gradient(ellipse at 50% 50%,transparent 48%,rgba(0,0,0,.60) 100%)}
 
 /* ─── HUD ────────────────────────────────────────────────────────────── */
@@ -592,9 +596,9 @@ const CLUSTERS = [
           split:0.0040, splitHover:0.0040,
           tintMix:0.00, tintLift:0.22, tintLiftHover:0.30,
           rim:0.30, rimHover:1.10, rimPow:2.6, disp:0.055, dispHover:0.45 },
-    panel:{ split:0.0022, splitOff:0.0090, band:0.055, bandRate:2.2,
-            scan:0.16, grain:0.050, clarity:0.18, bloom:0.10, tintMix:0.14, stretch:0.55 },
-    glass:{ amt:0.55, seam:0.40, streak:0.35, tintMix:0.75 } },
+    panel:{ split:0, splitOff:0, band:0, bandRate:2.2,
+            scan:0, grain:0, clarity:0.10, bloom:0.10, tintMix:0.03, stretch:0 },
+    glass:{ amt:0.55, seam:0.20, streak:0.12, tintMix:0.75 } },
 
   { key:'PH', label:'Photo / Editorial', from:5, count:5, video:false,
     tex:A.sph_photo, tint:[0.95,0.95,0.92], pos:[ 2.05, 1.08, -1.25], posM:[ 0.88, 0.58, -0.90], r:1.02,
@@ -606,9 +610,9 @@ const CLUSTERS = [
           split:0.0010, splitHover:0.0012,
           tintMix:1.00, tintLift:0.00, tintLiftHover:0.06,
           rim:0.26, rimHover:0.85, rimPow:2.8, disp:0.035, dispHover:0.25 },
-    panel:{ split:0.0008, splitOff:0.0040, band:0.0, bandRate:1.0,
-            scan:0.07, grain:0.055, clarity:0.42, bloom:0.04, tintMix:0.08, stretch:0.50 },
-    glass:{ amt:0.40, seam:0.30, streak:0.20, tintMix:0.35 } },
+    panel:{ split:0, splitOff:0, band:0, bandRate:1.0,
+            scan:0, grain:0, clarity:0.10, bloom:0.04, tintMix:0.03, stretch:0 },
+    glass:{ amt:0.40, seam:0.15, streak:0.07, tintMix:0.35 } },
 
   { key:'CO', label:'Commercial', from:10, count:4, video:true, loop:A.loop_co,
     tex:A.sph_comm, tint:[0.82,1.00,0.28], pos:[-1.15,-1.35, -2.15], posM:[-0.82,-0.78, -1.50], r:0.92,
@@ -620,9 +624,9 @@ const CLUSTERS = [
           split:0.0000, splitHover:0.0000,
           tintMix:1.00, tintLift:0.00, tintLiftHover:0.00,
           rim:0.28, rimHover:0.90, rimPow:2.4, disp:0.040, dispHover:0.30 },
-    panel:{ split:0.0000, splitOff:0.0030, band:0.0, bandRate:1.0,
-            scan:0.05, grain:0.025, clarity:0.34, bloom:0.08, tintMix:0.12, stretch:0.60 },
-    glass:{ amt:0.50, seam:0.55, streak:0.25, tintMix:0.55 } },
+    panel:{ split:0, splitOff:0, band:0, bandRate:1.0,
+            scan:0, grain:0, clarity:0.10, bloom:0.08, tintMix:0.03, stretch:0 },
+    glass:{ amt:0.50, seam:0.28, streak:0.09, tintMix:0.55 } },
 
   { key:'AR', label:'Archive / BTS', from:14, count:4, video:false,
     tex:A.sph_arch, tint:[0.42,0.60,1.00], pos:[ 1.55,-1.18,  1.55], posM:[ 0.70,-2.05,  0.90], r:0.80,
@@ -635,9 +639,9 @@ const CLUSTERS = [
           split:0.0015, splitHover:0.0012,
           tintMix:0.55, tintLift:0.00, tintLiftHover:0.08,
           rim:0.24, rimHover:0.80, rimPow:2.6, disp:0.030, dispHover:0.22 },
-    panel:{ split:0.0008, splitOff:0.0030, band:0.0, bandRate:1.0,
-            scan:0.05, grain:0.045, clarity:0.55, bloom:0.05, tintMix:0.18, stretch:0.65 },
-    glass:{ amt:0.45, seam:0.35, streak:0.18, tintMix:0.60 } },
+    panel:{ split:0, splitOff:0, band:0, bandRate:1.0,
+            scan:0, grain:0, clarity:0.10, bloom:0.05, tintMix:0.03, stretch:0 },
+    glass:{ amt:0.45, seam:0.17, streak:0.06, tintMix:0.60 } },
 
   { key:'ZN', label:'Zine', from:18, count:61, video:false,
     tex:A.sph_zine, tint:[1.00,0.97,0.88], pos:[ 0.15,-0.45,  2.70], posM:[ 0.05, 0.55,  1.65], r:0.95,
@@ -649,9 +653,9 @@ const CLUSTERS = [
           split:0.0004, splitHover:0.0008,
           tintMix:0.35, tintLift:0.05, tintLiftHover:0.12,
           rim:0.30, rimHover:0.95, rimPow:2.5, disp:0.028, dispHover:0.20 },
-    panel:{ split:0.0006, splitOff:0.0030, band:0.0, bandRate:1.0,
-            scan:0.04, grain:0.050, clarity:0.40, bloom:0.06, tintMix:0.16, stretch:0.55 },
-    glass:{ amt:0.48, seam:0.38, streak:0.22, tintMix:0.42 } }
+    panel:{ split:0, splitOff:0, band:0, bandRate:1.0,
+            scan:0, grain:0, clarity:0.10, bloom:0.06, tintMix:0.03, stretch:0 },
+    glass:{ amt:0.48, seam:0.19, streak:0.08, tintMix:0.42 } }
 ];
 
 // which cluster owns each slot — resolved once, read every frame
@@ -900,7 +904,7 @@ const PANEL_FRAG = /* glsl */`
   precision highp float;
   uniform sampler2D uMap;
   uniform vec2  uTexel;
-  uniform float uTime, uFocus, uSeed, uEnter, uHero;
+  uniform float uTime, uFocus, uSeed, uEnter, uHero, uAspect;
   uniform vec3  uTint;
   /* ── glitch config, one set per sphere (see CLUSTERS[].panel) ── */
   uniform float gSplit, gSplitOff, gBand, gBandRate;
@@ -938,6 +942,10 @@ const PANEL_FRAG = /* glsl */`
              texture2D(uMap, uv, bias).g,
              texture2D(uMap, uv + vec2(-sp,0.0), bias).b)
       : texture2D(uMap, uv, bias).rgb;
+    // the picture as shot — what the hero shows. The texture decodes to linear and this
+    // material writes straight out (no three colourspace chunk), so encode back to sRGB here
+    vec3 rl  = texture2D(uMap, vUv).rgb;
+    vec3 raw = mix(rl * 12.92, 1.055 * pow(rl, vec3(1.0/2.4)) - 0.055, step(0.0031308, rl));
 
     /* Clarity and bloom share four taps. Clarity scales with focus so the
        periphery never crackles, and it is the reason a forest or a snowfield
@@ -965,20 +973,29 @@ const PANEL_FRAG = /* glsl */`
     if(gGrain > 0.0)
       col += (hash2(gl_FragCoord.xy + uTime) - 0.5) * gGrain * (1.3 - uFocus*0.6) * (1.0 - uHero*0.75);
 
-    /* Film grain on the hero: fine, 24fps, sitting in the midtones, and it
-       swells now and then instead of hissing constantly. */
+    /* It's a portfolio: the frame you stop on shows the image as shot. The
+       treatment above is only for the room around it. */
+    col = mix(col, raw, uHero);
+
+    /* Film grain on the hero: very fine, 24fps, midtones only, swells now and
+       then — present, never in the way of the picture. */
     float gph = uTime / 3.8 + uSeed;
     float swell = step(0.45, hash(floor(gph))) * sin(fract(gph) * 3.14159);
     float fg = hash2(floor(gl_FragCoord.xy / 1.5) + floor(uTime * 24.0) * vec2(17.0, 31.0)) - 0.5;
     float ml = lum(col);
-    col += fg * uHero * (0.016 + 0.05 * swell * swell) * (0.35 + 2.6 * ml * (1.0 - ml));
+    col += fg * uHero * (0.008 + 0.022 * swell * swell) * (0.35 + 2.6 * ml * (1.0 - ml));
 
-    /* Soft transparency feather on every edge, sized in screen terms (y is
-       wider in uv because the frame is 16:9) so it reads even all round. */
-    float fx = mix(0.13, 0.085, uHero), fy = fx * 1.6;
-    vec2 e = smoothstep(0.0, 1.0, clamp(vUv / vec2(fx, fy), 0.0, 1.0))
-           * smoothstep(0.0, 1.0, clamp((1.0 - vUv) / vec2(fx, fy), 0.0, 1.0));
-    float edge = e.x * e.y;
+    /* Soft feather: a rounded box measured in frame-height units, so the fade
+       is the same width on every side and the corners melt instead of
+       pinching. Works for 16:9, 3:2 and portrait alike. */
+    vec2  q    = (vUv - 0.5) * vec2(uAspect, 1.0);
+    vec2  hb   = vec2(uAspect, 1.0) * 0.5;
+    float rr   = 0.14;
+    vec2  dq   = abs(q) - hb + rr;
+    float sd   = length(max(dq, 0.0)) + min(max(dq.x, dq.y), 0.0) - rr;   // <0 inside
+    float fw   = mix(0.20, 0.14, uHero);
+    float edge = clamp(-sd / fw, 0.0, 1.0);
+    edge = edge * edge * (3.0 - 2.0 * edge);
 
     /* Glass: the frame is behind a curved pane, so it picks up a grazing
        sheen wherever its surface turns away from you. */
@@ -1324,7 +1341,8 @@ const PANEL_GEO = new THREE.PlaneGeometry(1, 1, 28, 16);
 
 const panels = PANELS.map((p, i) => {
   const c = CLUSTERS[SLOT_CLUSTER[i]], gp = c.panel;
-  const tex = loader.load(p.src);
+  // the frame takes the image's own proportions (Zine mixes 3:2 and 2:3) — 16:9 until it decodes
+  const tex = loader.load(p.src, t => { const im = t.image; if (im && im.width) mesh.userData.aspect = im.width / im.height; });
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
 
@@ -1332,7 +1350,7 @@ const panels = PANELS.map((p, i) => {
     vertexShader: PANEL_VERT, fragmentShader: PANEL_FRAG,
     uniforms:{
       uMap:{value:tex}, uTexel:{value:PAN_TEX},
-      uTime:{value:0}, uFocus:{value:0}, uHero:{value:0}, uPull:{value:0}, uSeed:{value:i*0.37}, uEnter,
+      uTime:{value:0}, uFocus:{value:0}, uHero:{value:0}, uPull:{value:0}, uAspect:{value:16/9}, uSeed:{value:i*0.37}, uEnter,
       uTint:{value:new THREE.Vector3(...c.tint)},
       // placement, written per frame
       uYaw:{value:PANEL_SKY[i].yaw}, uLat:{value:PANEL_SKY[i].lat}, uHalfW:{value:0.2}, uHalfH:{value:0.1},
@@ -1362,7 +1380,7 @@ const panels = PANELS.map((p, i) => {
     -Math.cos(PANEL_SKY[i].lat) * Math.cos(PANEL_SKY[i].yaw));
   mesh.userData = { i, p, a:PANEL_SKY[i].yaw, lat0:PANEL_SKY[i].lat, rowCount:PANEL_SKY[i].rowCount, dir0,
                     wave:Math.sin(i*(Math.PI*2/3)),
-                    stretch:gp.stretch, focus:0, hero:0, dist:1 };
+                    stretch:gp.stretch, aspect:16/9, focus:0, hero:0, dist:1 };
   ring.add(mesh);
   return mesh;
 });
@@ -2207,11 +2225,13 @@ function tick(){
       // real row latitude + a small breathing wiggle — the hero drops its wiggle so it lands dead centre,
       // where the magnet aims (lat0); otherwise the dolly magnified up to a 7° miss
       const lat  = u.lat0 + u.wave * L.latAmp * 0.3 * (1 - u.hero);
-      let hw     = hh * (16/9) / Math.max(Math.cos(lat), 0.2) * (1 + u.stretch);
+      let hw     = hh * u.aspect / Math.max(Math.cos(lat), 0.2) * (1 + u.stretch);
 
-      // static safety net: never wider/taller than half the gap to the next slot
-      hw = Math.min(hw, (Math.PI / u.rowCount) * 0.94);
-      hh = Math.min(hh, (CLUSTERS[cluster].rowGap / 2) * 0.94);
+      // static safety net: never wider/taller than half the gap to the next slot —
+      // shrinks both sides together, so a capped frame keeps its proportions
+      const capW = (Math.PI / u.rowCount) * 0.94, capH = (CLUSTERS[cluster].rowGap / 2) * 0.94;
+      const fit  = Math.min(1, capW / hw, capH / hh);
+      hw *= fit; hh *= fit;
 
       /* Hero = the active frame once you've stopped on it. Driven by stillness,
          not by angle: an angle curve would pop every frame forward as it slid
@@ -2221,6 +2241,7 @@ function tick(){
 
       uni.uRad.value   = rad;
       uni.uHero.value  = u.hero;
+      uni.uAspect.value = u.aspect;
       uni.uPull.value  = u.hero * 0.07;
       uni.uLat.value   = lat;
       uni.uHalfH.value = hh;
